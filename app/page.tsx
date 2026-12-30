@@ -15,7 +15,6 @@ type Sala = {
   nome: string;
   descricao: string | null;
   valorHora: string;
-  ativa: boolean;
 };
 
 type Horario = { inicio: string; fim: string };
@@ -70,7 +69,7 @@ export default function Home() {
         }
 
         const dados: Sala[] = await resposta.json();
-        setSalas(dados.filter((sala) => sala.ativa));
+        setSalas(dados);
       } catch {
         setErro("Não foi possível carregar as salas. Tente novamente.");
       } finally {

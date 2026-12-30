@@ -1,20 +1,18 @@
-
-
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { obterAdministradorAtual } from "@/lib/admin-server";
+import { requisicaoDaMesmaOrigem } from "@/lib/admin-csrf";
+import {
+  criarSala,
+  DadosSalaInvalidos,
+  listarSalasPublicas,
+} from "@/lib/sala-admin-service";
 
 export async function GET() {
   try {
-    const salas = await prisma.sala.findMany({
-      orderBy: {
-        nome: "asc",
-      },
-    });
-
+    const salas = await listarSalasPublicas(prisma);
     return NextResponse.json(salas);
-  } catch (error) {
-    console.error("Erro ao buscar salas:", error);
-
+  } catch {
     return NextResponse.json(
       { mensagem: "Não foi possível buscar as salas." },
       { status: 500 },
@@ -24,40 +22,24 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    if (!requisicaoDaMesmaOrigem(request)) {
+      return NextResponse.json({ mensagem: "Requisição não autorizada." }, { status: 403 });
+    }
+    const administrador = await obterAdministradorAtual();
+    if (!administrador) {
+      return NextResponse.json({ mensagem: "Acesso não autorizado." }, { status: 401 });
+    }
 
-    const nome =
-      typeof body.nome === "string" ? body.nome.trim() : "";
-
-    const descricao =
-      typeof body.descricao === "string"
-        ? body.descricao.trim()
-        : null;
-
-    const valorHora = Number(body.valorHora);
-
-    if (!nome || !Number.isFinite(valorHora) || valorHora <= 0) {
+    const body: unknown = await request.json();
+    const sala = await criarSala(prisma, body);
+    return NextResponse.json(sala, { status: 201 });
+  } catch (error) {
+    if (error instanceof DadosSalaInvalidos || error instanceof SyntaxError) {
       return NextResponse.json(
-        {
-          mensagem:
-            "Informe um nome e um valor por hora maior que zero.",
-        },
+        { mensagem: "Informe nome, descrição opcional e valor por hora válido." },
         { status: 400 },
       );
     }
-
-    const sala = await prisma.sala.create({
-      data: {
-        nome,
-        descricao: descricao || null,
-        valorHora,
-      },
-    });
-
-    return NextResponse.json(sala, { status: 201 });
-  } catch (error) {
-    console.error("Erro ao cadastrar sala:", error);
-
     return NextResponse.json(
       { mensagem: "Não foi possível cadastrar a sala." },
       { status: 500 },

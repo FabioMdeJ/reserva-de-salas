@@ -74,6 +74,15 @@ export async function criarReservasComBloqueio(
         // ReadCommitted garante que, após aguardar o advisory lock, a consulta
         // seguinte veja a reserva confirmada pela transação que liberou o lock.
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${dados.salaId}), hashtext(${dados.dataTexto})) IS NOT NULL AS locked`;
+        // A trava compartilhada serializa esta criação com a desativação da
+        // sala: a reserva acontece antes da desativação ou é rejeitada depois.
+        const salasAtivas = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Sala"
+          WHERE "id" = ${dados.salaId} AND "ativa" = TRUE
+          FOR SHARE
+        `;
+        if (salasAtivas.length === 0) throw new SalaNaoEncontrada();
+
         const agora = new Date();
         const limiteExpiracao = new Date(agora.getTime() - 15 * 60 * 1000);
 

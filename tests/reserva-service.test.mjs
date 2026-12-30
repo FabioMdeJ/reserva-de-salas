@@ -4,6 +4,7 @@ import {
   criarReservasComBloqueio,
   HorarioIndisponivel,
   HorariosInvalidos,
+  SalaNaoEncontrada,
   ReservaTemporariamenteIndisponivel,
   respostaErroReserva,
 } from "../lib/reserva-service.ts";
@@ -26,6 +27,7 @@ class BancoFalso {
   falhasTransitorias = 0;
   niveisDeIsolamento = [];
   falharNaCriacao = null;
+  salaAtiva = true;
 
   async $transaction(callback, options) {
     this.tentativas += 1;
@@ -42,8 +44,13 @@ class BancoFalso {
     let numeroCriacao = 0;
     const tx = {
       $queryRaw: async (template, salaId, dataTexto) => {
-        assert.match(Array.from(template).join(" "), /pg_advisory_xact_lock/);
-        assert.match(Array.from(template).join(" "), /IS NOT NULL AS locked/);
+        const consulta = Array.from(template).join(" ");
+        if (/pg_advisory_xact_lock/.test(consulta)) {
+          assert.match(consulta, /IS NOT NULL AS locked/);
+        } else {
+          assert.match(consulta, /FOR SHARE/);
+          return this.salaAtiva ? [{ id: "sala-teste" }] : [];
+        }
         const chave = `${salaId}:${dataTexto}`;
         const anterior = this.locks.get(chave) ?? Promise.resolve();
         let liberar;
@@ -144,6 +151,14 @@ test("falhas P2034 são repetidas com limite e permitem concluir a transação",
 
   assert.equal(banco.tentativas, 3);
   assert.equal(banco.reservas.length, 1);
+});
+
+test("sala inativa é rejeitada dentro da transação antes de criar qualquer reserva", async () => {
+  const banco = new BancoFalso();
+  banco.salaAtiva = false;
+
+  await assert.rejects(criarReservasComBloqueio(banco, dados("inativa@example.test")), SalaNaoEncontrada);
+  assert.equal(banco.reservas.length, 0);
 });
 
 test("falhas P2034 persistentes viram indisponibilidade temporária, não conflito", async () => {

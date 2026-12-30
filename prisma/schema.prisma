@@ -30,6 +30,16 @@ model Usuario {
   reservas Reserva[]
 }
 
+model AdminLoginRateLimit {
+  id                String   @id @default(uuid())
+  chave             String   @unique @db.VarChar(64)
+  tentativas        Int      @default(0)
+  janelaIniciadaEm  DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([janelaIniciadaEm])
+}
+
 model Sala {
   id        String   @id @default(uuid())
   nome      String
